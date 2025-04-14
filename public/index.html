@@ -1,0 +1,785 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Calendar Manager</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css">
+    <style>
+        body {
+            padding-top: 20px;
+            background-color: #f8f9fa;
+        }
+
+        .app-container {
+            max-width: 1200px;
+            margin: 0 auto;
+            background-color: white;
+            border-radius: 10px;
+            box-shadow: 0 0 20px rgba(0, 0, 0, 0.05);
+            padding: 30px;
+        }
+
+        .event-card {
+            border-left: 5px solid #4285F4;
+            margin-bottom: 15px;
+            box-shadow: 0 2px 5px rgba(0, 0, 0, 0.05);
+            transition: transform 0.2s;
+        }
+
+        .event-card:hover {
+            transform: translateY(-3px);
+        }
+
+        .event-time {
+            color: #666;
+            font-size: 0.9rem;
+        }
+
+        .event-location {
+            color: #666;
+            font-size: 0.9rem;
+        }
+
+        .btn-action {
+            padding: 0.25rem 0.5rem;
+            font-size: 0.875rem;
+        }
+
+        .btn-edit {
+            background-color: #fbbc05;
+            color: white;
+        }
+
+        .btn-delete {
+            background-color: #ea4335;
+            color: white;
+        }
+
+        .form-container {
+            background-color: #f8f9fa;
+            border-radius: 8px;
+            padding: 20px;
+            margin-bottom: 30px;
+        }
+
+        .section-title {
+            color: #4285F4;
+            margin-bottom: 20px;
+            padding-bottom: 10px;
+            border-bottom: 1px solid #e9ecef;
+        }
+
+        .loading-spinner {
+            display: flex;
+            justify-content: center;
+            padding: 30px 0;
+        }
+
+        .no-events {
+            text-align: center;
+            padding: 30px;
+            background-color: #f8f9fa;
+            border-radius: 8px;
+            color: #666;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="app-container">
+        <header class="mb-4">
+            <div class="d-flex justify-content-between align-items-center">
+                <h1><i class="bi bi-calendar-check text-primary"></i> Google Calendar Manager</h1>
+                <button id="refreshBtn" class="btn btn-outline-primary">
+                    <i class="bi bi-arrow-clockwise"></i> Refresh
+                </button>
+            </div>
+        </header>
+
+        <!-- Alert for authentication issues -->
+        <div id="authAlert" class="alert alert-warning d-none">
+            <i class="bi bi-exclamation-triangle"></i>
+            Your session has expired or you're not authenticated.
+            <a href="/login" class="alert-link">Click here to log in</a>
+        </div>
+
+        <!-- Event Form -->
+        <section id="eventFormSection">
+            <h2 class="section-title">
+                <i class="bi bi-calendar-plus"></i>
+                <span id="formTitle">Add New Event</span>
+            </h2>
+            <div class="form-container">
+                <form id="eventForm">
+                    <input type="hidden" id="eventId">
+                    <div class="row mb-3">
+                        <div class="col-md-12">
+                            <label for="summary" class="form-label">Event Title</label>
+                            <input type="text" class="form-control" id="summary" required>
+                        </div>
+                    </div>
+                    <div class="row mb-3">
+                        <div class="col-md-12">
+                            <label for="location" class="form-label">Location</label>
+                            <input type="text" class="form-control" id="location">
+                        </div>
+                    </div>
+                    <div class="row mb-3">
+                        <div class="col-md-12">
+                            <label for="description" class="form-label">Description</label>
+                            <textarea class="form-control" id="description" rows="3"></textarea>
+                        </div>
+                    </div>
+                    <div class="row mb-3">
+                        <div class="col-md-6">
+                            <label for="startDateTime" class="form-label">Start Date & Time</label>
+                            <input type="datetime-local" class="form-control" id="startDateTime" required>
+                        </div>
+                        <div class="col-md-6">
+                            <label for="endDateTime" class="form-label">End Date & Time</label>
+                            <input type="datetime-local" class="form-control" id="endDateTime" required>
+                        </div>
+                    </div>
+                    <div class="d-flex justify-content-between">
+                        <button type="submit" class="btn btn-primary" id="submitBtn">Add Event</button>
+                        <button type="button" class="btn btn-secondary d-none" id="cancelBtn">Cancel</button>
+                    </div>
+                </form>
+            </div>
+        </section>
+
+        <!-- Events List -->
+        <section>
+            <h2 class="section-title">
+                <i class="bi bi-calendar-week"></i> Upcoming Events
+            </h2>
+            <div id="eventsContainer">
+                <div class="loading-spinner">
+                    <div class="spinner-border text-primary" role="status">
+                        <span class="visually-hidden">Loading...</span>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Add conflict resolution modal -->
+        <div class="modal fade" id="conflictModal" tabindex="-1" aria-labelledby="conflictModalLabel"
+            aria-hidden="true">
+            <div class="modal-dialog modal-lg">
+                <div class="modal-content">
+                    <div class="modal-header bg-warning text-dark">
+                        <h5 class="modal-title" id="conflictModalLabel"><i class="bi bi-exclamation-triangle"></i>
+                            Scheduling Conflict Detected</h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+                    <div class="modal-body">
+                        <p>The event you're trying to schedule conflicts with an existing event:</p>
+
+                        <div class="row mb-4">
+                            <div class="col-md-6">
+                                <div class="card">
+                                    <div class="card-header bg-primary text-white">
+                                        <h5 class="mb-0">New Event</h5>
+                                    </div>
+                                    <div class="card-body">
+                                        <h5 id="newEventTitle">New Event Title</h5>
+                                        <p id="newEventTime" class="text-muted"><i class="bi bi-clock"></i> Time</p>
+                                        <p id="newEventLocation" class="text-muted"><i class="bi bi-geo-alt"></i>
+                                            Location</p>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <div class="card">
+                                    <div class="card-header bg-secondary text-white">
+                                        <h5 class="mb-0">Existing Event</h5>
+                                    </div>
+                                    <div class="card-body">
+                                        <h5 id="existingEventTitle">Existing Event Title</h5>
+                                        <p id="existingEventTime" class="text-muted"><i class="bi bi-clock"></i> Time
+                                        </p>
+                                        <p id="existingEventLocation" class="text-muted"><i class="bi bi-geo-alt"></i>
+                                            Location</p>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <h6>How would you like to resolve this conflict?</h6>
+
+                        <div class="form-check mb-2">
+                            <input class="form-check-input" type="radio" name="conflictResolution" id="keepNew"
+                                value="keepNew" checked>
+                            <label class="form-check-label" for="keepNew">
+                                Keep the new event at this time and reschedule the existing event
+                            </label>
+                        </div>
+                        <div class="form-check mb-2">
+                            <input class="form-check-input" type="radio" name="conflictResolution" id="keepExisting"
+                                value="keepExisting">
+                            <label class="form-check-label" for="keepExisting">
+                                Keep the existing event at this time and schedule the new event later
+                            </label>
+                        </div>
+                        <div class="form-check">
+                            <input class="form-check-input" type="radio" name="conflictResolution" id="cancelNew"
+                                value="cancelNew">
+                            <label class="form-check-label" for="cancelNew">
+                                Cancel the new event
+                            </label>
+                        </div>
+
+                        <div id="reschedulingOptions" class="mt-3">
+                            <h6 id="reschedulingTitle">Rescheduling the existing event to:</h6>
+                            <div class="row g-3 align-items-center">
+                                <div class="col-md-6">
+                                    <label for="rescheduleDate" class="form-label">New Date & Time</label>
+                                    <input type="datetime-local" class="form-control" id="rescheduleDate">
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                        <button type="button" class="btn btn-primary" id="resolveConflictBtn">Resolve Conflict</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', function () {
+            // DOM Elements
+            const eventsContainer = document.getElementById('eventsContainer');
+            const eventForm = document.getElementById('eventForm');
+            const formTitle = document.getElementById('formTitle');
+            const submitBtn = document.getElementById('submitBtn');
+            const cancelBtn = document.getElementById('cancelBtn');
+            const refreshBtn = document.getElementById('refreshBtn');
+            const authAlert = document.getElementById('authAlert');
+
+            let editMode = false;
+
+            // Variables for conflict resolution
+            let conflictModal;
+            let currentConflictingEvent;
+            let newEventData;
+            let existingEvents = [];
+
+            // Initialize with current date/time for the form
+            initializeDateTimeFields();
+
+            // Load events when page loads
+            loadEvents();
+
+            // Event listeners
+            eventForm.addEventListener('submit', handleFormSubmit);
+            cancelBtn.addEventListener('click', resetForm);
+            refreshBtn.addEventListener('click', loadEvents);
+
+            // Initialize Bootstrap modal
+            window.addEventListener('load', function () {
+                conflictModal = new bootstrap.Modal(document.getElementById('conflictModal'));
+
+                // Add listener to conflict resolution option radio buttons
+                document.querySelectorAll('input[name="conflictResolution"]').forEach(input => {
+                    input.addEventListener('change', updateReschedulingOptions);
+                });
+
+                // Add listener to resolve conflict button
+                document.getElementById('resolveConflictBtn').addEventListener('click', resolveConflict);
+            });
+
+            // Set initial datetime values
+            function initializeDateTimeFields() {
+                const now = new Date();
+                const oneHourLater = new Date(now.getTime() + 60 * 60 * 1000);
+
+                document.getElementById('startDateTime').value = formatDateTimeForInput(now);
+                document.getElementById('endDateTime').value = formatDateTimeForInput(oneHourLater);
+            }
+
+            // Functions
+            function loadEvents() {
+                eventsContainer.innerHTML = `
+                    <div class="loading-spinner">
+                        <div class="spinner-border text-primary" role="status">
+                            <span class="visually-hidden">Loading...</span>
+                        </div>
+                    </div>
+                `;
+
+                // Hide auth alert when attempting to load
+                authAlert.classList.add('d-none');
+
+                fetch('/api/events')
+                    .then(response => {
+                        console.log('Response status:', response.status);
+
+                        if (response.status === 401) {
+                            authAlert.classList.remove('d-none');
+                            throw new Error('Authentication required');
+                        }
+
+                        if (!response.ok) {
+                            throw new Error('Failed to load events');
+                        }
+
+                        // Check the content type to avoid parsing non-JSON responses
+                        const contentType = response.headers.get('content-type');
+                        if (contentType && contentType.includes('application/json')) {
+                            return response.json();
+                        } else {
+                            throw new Error('Unexpected response format');
+                        }
+                    })
+                    .then(events => {
+                        displayEvents(events);
+                    })
+                    .catch(error => {
+                        console.error('Error:', error);
+                        if (error.message === 'Authentication required') {
+                            // Already showing the auth alert
+                            eventsContainer.innerHTML = '';
+                        } else if (error.message === 'Unexpected response format' ||
+                            error.message.includes('Unexpected token')) {
+                            // If we got an unexpected response format (likely HTML redirect)
+                            authAlert.classList.remove('d-none');
+                            eventsContainer.innerHTML = '';
+                        } else {
+                            eventsContainer.innerHTML = `
+                                <div class="alert alert-danger">
+                                    <i class="bi bi-exclamation-triangle"></i> ${error.message}
+                                </div>
+                            `;
+                        }
+                    });
+            }
+
+            function displayEvents(events) {
+                if (!events || events.length === 0) {
+                    eventsContainer.innerHTML = `
+                        <div class="no-events">
+                            <i class="bi bi-calendar-x" style="font-size: 3rem;"></i>
+                            <h4 class="mt-3">No upcoming events</h4>
+                            <p>Add a new event to get started</p>
+                        </div>
+                    `;
+                    return;
+                }
+
+                let html = '<div class="row">';
+
+                events.forEach(event => {
+                    const startDateTime = event.start.dateTime ? new Date(event.start.dateTime) : new Date(event.start.date);
+                    const endDateTime = event.end.dateTime ? new Date(event.end.dateTime) : new Date(event.end.date);
+
+                    // Escape special characters in strings to prevent JS errors
+                    const escapedSummary = escapeHtml(event.summary || '');
+                    const escapedDescription = escapeHtml(event.description || '');
+                    const escapedLocation = escapeHtml(event.location || '');
+
+                    html += `
+                        <div class="col-md-6 mb-3">
+                            <div class="card event-card">
+                                <div class="card-body">
+                                    <h5 class="card-title">${escapedSummary || 'Untitled Event'}</h5>
+                                    <div class="event-time mb-2">
+                                        <i class="bi bi-clock"></i> ${formatDateTime(startDateTime)} - ${formatDateTime(endDateTime)}
+                                    </div>
+                                    ${escapedLocation ? `
+                                        <div class="event-location mb-2">
+                                            <i class="bi bi-geo-alt"></i> ${escapedLocation}
+                                        </div>
+                                    ` : ''}
+                                    <p class="card-text">${escapedDescription || 'No description'}</p>
+                                    <div class="d-flex gap-2">
+                                        <button class="btn btn-edit btn-action" 
+                                            onclick="editEvent('${event.id}', '${escapedSummary}', '${escapedDescription}', '${event.start.dateTime || event.start.date}', '${event.end.dateTime || event.end.date}', '${escapedLocation}')">
+                                            <i class="bi bi-pencil"></i> Edit
+                                        </button>
+                                        <button class="btn btn-delete btn-action" 
+                                            onclick="deleteEvent('${event.id}')">
+                                            <i class="bi bi-trash"></i> Delete
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    `;
+                });
+
+                html += '</div>';
+                eventsContainer.innerHTML = html;
+            }
+
+            // Helper function to escape HTML special characters
+            function escapeHtml(unsafe) {
+                if (!unsafe) return '';
+                return unsafe
+                    .replace(/&/g, "&amp;")
+                    .replace(/</g, "&lt;")
+                    .replace(/>/g, "&gt;")
+                    .replace(/"/g, "&quot;")
+                    .replace(/'/g, "&#039;");
+            }
+
+            async function handleFormSubmit(e) {
+                e.preventDefault();
+
+                const eventId = document.getElementById('eventId').value;
+                const summary = document.getElementById('summary').value;
+                const description = document.getElementById('description').value;
+                const location = document.getElementById('location').value;
+                const startDateTime = document.getElementById('startDateTime').value;
+                const endDateTime = document.getElementById('endDateTime').value;
+
+                // Validate dates
+                if (new Date(startDateTime) >= new Date(endDateTime)) {
+                    alert("End time must be after start time");
+                    return;
+                }
+
+                const eventData = {
+                    summary,
+                    description,
+                    location,
+                    start: new Date(startDateTime).toISOString(),
+                    end: new Date(endDateTime).toISOString()
+                };
+
+                try {
+                    // Check for conflicts first
+                    const hasConflict = await checkForConflicts(eventData);
+
+                    if (hasConflict) {
+                        // Don't proceed - the conflict resolution modal will handle it
+                        return;
+                    }
+
+                    // No conflicts, proceed with normal save
+                    await createOrUpdateEvent(eventData);
+
+                    // Reset form and reload events
+                    resetForm();
+                    loadEvents();
+
+                } catch (error) {
+                    console.error('Error:', error);
+                    alert(`Error: ${error.message}`);
+                }
+            }
+
+            // Global function to edit an event
+            window.editEvent = function (id, summary, description, start, end, location) {
+                // Hide auth alert when starting to edit
+                authAlert.classList.add('d-none');
+
+                editMode = true;
+                formTitle.textContent = 'Edit Event';
+                submitBtn.textContent = 'Update Event';
+                cancelBtn.classList.remove('d-none');
+
+                document.getElementById('eventId').value = id;
+                document.getElementById('summary').value = summary;
+                document.getElementById('description').value = description;
+                document.getElementById('location').value = location || '';
+
+                if (start) {
+                    const startDate = new Date(start);
+                    document.getElementById('startDateTime').value = formatDateTimeForInput(startDate);
+                }
+
+                if (end) {
+                    const endDate = new Date(end);
+                    document.getElementById('endDateTime').value = formatDateTimeForInput(endDate);
+                }
+
+                // Scroll to form
+                document.getElementById('eventFormSection').scrollIntoView({ behavior: 'smooth' });
+            };
+
+            // Global function to delete an event
+            window.deleteEvent = async function (eventId) {
+                if (!confirm('Are you sure you want to delete this event?')) {
+                    return;
+                }
+
+                try {
+                    const response = await fetch(`/api/events/${eventId}`, {
+                        method: 'DELETE'
+                    });
+
+                    // Handle authentication errors
+                    if (response.status === 401) {
+                        authAlert.classList.remove('d-none');
+                        throw new Error('Authentication required');
+                    }
+
+                    if (!response.ok) {
+                        throw new Error('Failed to delete event');
+                    }
+
+                    loadEvents();
+                } catch (error) {
+                    console.error('Error:', error);
+                    if (error.message !== 'Authentication required') {
+                        alert(`Error: ${error.message}`);
+                    }
+                }
+            };
+
+            function resetForm() {
+                editMode = false;
+                formTitle.textContent = 'Add New Event';
+                submitBtn.textContent = 'Add Event';
+                cancelBtn.classList.add('d-none');
+                eventForm.reset();
+                document.getElementById('eventId').value = '';
+
+                // Reset with current date/time
+                initializeDateTimeFields();
+            }
+
+            function formatDateTime(date) {
+                return new Intl.DateTimeFormat('en-US', {
+                    weekday: 'short',
+                    month: 'short',
+                    day: 'numeric',
+                    hour: 'numeric',
+                    minute: '2-digit',
+                    hour12: true
+                }).format(date);
+            }
+
+            function formatDateTimeForInput(date) {
+                const year = date.getFullYear();
+                const month = String(date.getMonth() + 1).padStart(2, '0');
+                const day = String(date.getDate()).padStart(2, '0');
+                const hours = String(date.getHours()).padStart(2, '0');
+                const minutes = String(date.getMinutes()).padStart(2, '0');
+
+                return `${year}-${month}-${day}T${hours}:${minutes}`;
+            }
+
+            // Add this function to check for conflicts before submitting the form
+            async function checkForConflicts(eventData) {
+                try {
+                    // Get all events for the day of the new event
+                    const startDate = new Date(eventData.start);
+                    const dayStart = new Date(startDate.getFullYear(), startDate.getMonth(), startDate.getDate(), 0, 0, 0).toISOString();
+                    const dayEnd = new Date(startDate.getFullYear(), startDate.getMonth(), startDate.getDate(), 23, 59, 59).toISOString();
+
+                    const response = await fetch(`/api/events?timeMin=${dayStart}&timeMax=${dayEnd}`);
+                    if (!response.ok) {
+                        throw new Error('Failed to fetch events');
+                    }
+
+                    const events = await response.json();
+                    existingEvents = events;
+
+                    // Check for overlapping events
+                    const conflictingEvent = findConflictingEvent(events, eventData);
+
+                    if (conflictingEvent) {
+                        // Store the conflicting event for later use
+                        currentConflictingEvent = conflictingEvent;
+                        newEventData = eventData;
+
+                        // Set modal content
+                        document.getElementById('newEventTitle').textContent = eventData.summary;
+                        document.getElementById('newEventTime').textContent = `${formatDateTime(new Date(eventData.start))} - ${formatDateTime(new Date(eventData.end))}`;
+                        document.getElementById('newEventLocation').textContent = eventData.location || 'No location';
+
+                        document.getElementById('existingEventTitle').textContent = conflictingEvent.summary;
+                        document.getElementById('existingEventTime').textContent = `${formatDateTime(new Date(conflictingEvent.start.dateTime))} - ${formatDateTime(new Date(conflictingEvent.end.dateTime))}`;
+                        document.getElementById('existingEventLocation').textContent = conflictingEvent.location || 'No location';
+
+                        // Set default rescheduling time (1 hour after the conflicting event)
+                        const suggestedRescheduleTime = new Date(conflictingEvent.end.dateTime);
+                        document.getElementById('rescheduleDate').value = formatDateTimeForInput(suggestedRescheduleTime);
+
+                        // Show modal
+                        updateReschedulingOptions();
+                        conflictModal.show();
+
+                        return true; // Conflict found
+                    }
+
+                    return false; // No conflict
+                } catch (error) {
+                    console.error('Error checking for conflicts:', error);
+                    return false; // Continue with normal submission on error
+                }
+            }
+
+            // Find conflicts between events
+            function findConflictingEvent(events, newEvent) {
+                const newStart = new Date(newEvent.start).getTime();
+                const newEnd = new Date(newEvent.end).getTime();
+
+                // Skip the event being edited if in edit mode
+                const eventId = document.getElementById('eventId').value;
+
+                for (const event of events) {
+                    // Skip the event being edited
+                    if (event.id === eventId) continue;
+
+                    const existingStart = new Date(event.start.dateTime || event.start.date).getTime();
+                    const existingEnd = new Date(event.end.dateTime || event.end.date).getTime();
+
+                    // Check for overlap
+                    if ((newStart >= existingStart && newStart < existingEnd) ||
+                        (newEnd > existingStart && newEnd <= existingEnd) ||
+                        (newStart <= existingStart && newEnd >= existingEnd)) {
+                        return event;
+                    }
+                }
+
+                return null;
+            }
+
+            // Update rescheduling options based on selection
+            function updateReschedulingOptions() {
+                const resolution = document.querySelector('input[name="conflictResolution"]:checked').value;
+                const reschedulingOptions = document.getElementById('reschedulingOptions');
+                const reschedulingTitle = document.getElementById('reschedulingTitle');
+
+                if (resolution === 'keepNew') {
+                    reschedulingOptions.style.display = 'block';
+                    reschedulingTitle.textContent = 'Rescheduling the existing event to:';
+                } else if (resolution === 'keepExisting') {
+                    reschedulingOptions.style.display = 'block';
+                    reschedulingTitle.textContent = 'Scheduling your new event at:';
+
+                    // Suggest a time after the conflicting event
+                    const suggestedTime = new Date(currentConflictingEvent.end.dateTime);
+                    document.getElementById('rescheduleDate').value = formatDateTimeForInput(suggestedTime);
+                } else {
+                    reschedulingOptions.style.display = 'none';
+                }
+            }
+
+            // Resolve the conflict based on user selection
+            async function resolveConflict() {
+                const resolution = document.querySelector('input[name="conflictResolution"]:checked').value;
+                const rescheduleDate = document.getElementById('rescheduleDate').value;
+
+                try {
+                    if (resolution === 'keepNew') {
+                        // Keep new event, reschedule existing event
+                        const existingEvent = currentConflictingEvent;
+
+                        // Calculate duration of existing event
+                        const existingStart = new Date(existingEvent.start.dateTime);
+                        const existingEnd = new Date(existingEvent.end.dateTime);
+                        const duration = existingEnd.getTime() - existingStart.getTime();
+
+                        // Set new start time
+                        const newStartTime = new Date(rescheduleDate);
+                        const newEndTime = new Date(newStartTime.getTime() + duration);
+
+                        // Update the existing event
+                        const updatedEvent = {
+                            summary: existingEvent.summary,
+                            description: existingEvent.description || '',
+                            location: existingEvent.location || '',
+                            start: newStartTime.toISOString(),
+                            end: newEndTime.toISOString()
+                        };
+
+                        // Update the existing event
+                        const updateResponse = await fetch(`/api/events/${existingEvent.id}`, {
+                            method: 'PUT',
+                            headers: {
+                                'Content-Type': 'application/json'
+                            },
+                            body: JSON.stringify(updatedEvent)
+                        });
+
+                        if (!updateResponse.ok) {
+                            throw new Error('Failed to update existing event');
+                        }
+
+                        // Create the new event
+                        await createOrUpdateEvent(newEventData);
+
+                    } else if (resolution === 'keepExisting') {
+                        // Keep existing event, reschedule new event
+
+                        // Calculate duration of new event
+                        const newStart = new Date(newEventData.start);
+                        const newEnd = new Date(newEventData.end);
+                        const duration = newEnd.getTime() - newStart.getTime();
+
+                        // Set new start time
+                        const newStartTime = new Date(rescheduleDate);
+                        const newEndTime = new Date(newStartTime.getTime() + duration);
+
+                        // Update the new event times
+                        newEventData.start = newStartTime.toISOString();
+                        newEventData.end = newEndTime.toISOString();
+
+                        // Create the rescheduled new event
+                        await createOrUpdateEvent(newEventData);
+
+                    } else {
+                        // Cancel the new event, do nothing
+                        conflictModal.hide();
+                        return;
+                    }
+
+                    // Hide modal and reload events
+                    conflictModal.hide();
+                    resetForm();
+                    loadEvents();
+
+                } catch (error) {
+                    console.error('Error resolving conflict:', error);
+                    alert(`Error: ${error.message}`);
+                    conflictModal.hide();
+                }
+            }
+
+            // Helper function to create or update an event
+            async function createOrUpdateEvent(eventData) {
+                const eventId = document.getElementById('eventId').value;
+
+                let response;
+                if (eventId) {
+                    // Update existing event
+                    response = await fetch(`/api/events/${eventId}`, {
+                        method: 'PUT',
+                        headers: {
+                            'Content-Type': 'application/json'
+                        },
+                        body: JSON.stringify(eventData)
+                    });
+                } else {
+                    // Create new event
+                    response = await fetch('/api/events', {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json'
+                        },
+                        body: JSON.stringify(eventData)
+                    });
+                }
+
+                if (!response.ok) {
+                    throw new Error('Failed to save event');
+                }
+
+                return response.json();
+            }
+        });
+    </script>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+
+</html>
